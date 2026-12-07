@@ -16,7 +16,7 @@ function configureConnection(database, options = {}) {
       // Offline maintenance runs on an isolated working copy and is verified
       // before it replaces the production database. Avoiding WAL/fsync here
       // prevents multi-hour purges on multi-gigabyte SQLite catalogs.
-      database.pragma("journal_mode = OFF");
+      database.pragma("journal_mode = DELETE");
       database.pragma("synchronous = OFF");
       database.pragma("temp_store = MEMORY");
       database.pragma("cache_size = -262144");
