@@ -73,7 +73,7 @@ test("planner and controlled purge delete only unknown scope and preserve classi
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM files WHERE id IN (?,?)").get(...local.unknownFileIds).count, 0);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM media WHERE id=?").get(local.classifiedAnchor).count, 1);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM files WHERE id=?").get(local.orphanId).count, 1);
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM media_fts").get().count, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM media_fts").get().count, 1);
     assert.equal(db.pragma("quick_check", { simple: true }), "ok");
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     assert.equal(readCounts(db).files, before.files - 2);
