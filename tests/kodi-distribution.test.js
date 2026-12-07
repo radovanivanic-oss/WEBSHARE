@@ -46,12 +46,12 @@ test("Kodi distribution build is complete, deterministic and publicly addressed"
   assert.doesNotMatch(addonsXml.toString("utf8"), /raw\.githubusercontent\.com|localhost|127\.0\.0\.1|192\.168\./iu);
 
   const pluginZip = path.join(firstRoot, "plugin.video.websharecrawler", "plugin.video.websharecrawler-0.8.38.zip");
-  const repositoryZip = path.join(firstRoot, "repository.websharecrawler", "repository.websharecrawler-1.0.8.zip");
+  const repositoryZip = path.join(firstRoot, "repository.websharecrawler", "repository.websharecrawler-1.0.9.zip");
   const pluginEntries = listZipEntries(pluginZip);
   const repositoryEntries = listZipEntries(repositoryZip);
   assert.ok(pluginEntries.includes("plugin.video.websharecrawler/addon.xml"));
   assert.ok(repositoryEntries.includes("repository.websharecrawler/addon.xml"));
   assert.ok(pluginEntries.every((entry) => !/(?:\.git|runtime|__pycache__|\.pyc|\.sqlite|\.env)/iu.test(entry)));
   assert.deepEqual(sha256(pluginZip), sha256(path.join(secondRoot, "plugin.video.websharecrawler", "plugin.video.websharecrawler-0.8.38.zip")));
-  assert.deepEqual(sha256(repositoryZip), sha256(path.join(secondRoot, "repository.websharecrawler", "repository.websharecrawler-1.0.8.zip")));
+  assert.deepEqual(sha256(repositoryZip), sha256(path.join(secondRoot, "repository.websharecrawler", "repository.websharecrawler-1.0.9.zip")));
 });

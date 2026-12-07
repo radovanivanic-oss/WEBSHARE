@@ -17,7 +17,7 @@ Webshare Atlas Repository. The video addon remains
 Download the repository ZIP:
 
 ```text
-https://radovanivanic-oss.github.io/AG_repo/repository.websharecrawler/repository.websharecrawler-1.0.8.zip
+https://radovanivanic-oss.github.io/AG_repo/repository.websharecrawler/repository.websharecrawler-1.0.9.zip
 ```
 
 In Kodi, open Settings → Add-ons → Install from zip file. Enable Unknown
