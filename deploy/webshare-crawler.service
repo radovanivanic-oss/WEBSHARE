@@ -1,0 +1,29 @@
+[Unit]
+Description=Webshare Atlas crawler and catalog import
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=radeco
+Group=radeco
+WorkingDirectory=/home/radeco/webshare-crawler
+EnvironmentFile=-/home/radeco/webshare-crawler/.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=NODE_OPTIONS=--max-old-space-size=4096
+ExecStart=/bin/bash /home/radeco/webshare-crawler/scripts/run-crawler-and-update.sh
+TimeoutStartSec=6h
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/home/radeco/webshare-crawler/runtime
+ReadWritePaths=/home/radeco/webshare-crawler/data
+

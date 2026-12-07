@@ -14,6 +14,7 @@ test("metadata enrichment can prioritize recent movie candidates", () => {
       candidateType: null,
       candidateKey: null,
       provider: "tmdb",
+      reprocessMatched: false,
       maxAttempts: 3,
     }
   );

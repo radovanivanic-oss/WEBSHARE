@@ -26,6 +26,7 @@ function baseDependencies(f, events) {
     publish: async () => { throw new Error("publication should not run"); },
     supersedeFailedPublication: async () => { throw new Error("publication recovery should not run"); },
     prepareCurrentPublication: async () => { throw new Error("publication recovery should not run"); },
+    diskPreflight: () => ({ ok: true, skipped: "test_fixture", databaseBytes: 0, freeBytes: null, requiredBytes: 0 }),
   };
 }
 

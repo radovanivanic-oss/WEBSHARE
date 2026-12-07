@@ -136,7 +136,7 @@ Addon `plugin.video.websharecrawler` je oddelená vrstva nad hotovým katalógom
 - crawler vyrába iba katalóg,
 - Kodi addon načítava `videos_all.json.gz` s fallbackom na JSON,
 - stream URL sa rieši až pri kliknutí cez Webshare `api/file_link`,
-- v API režime sa živý popis a artwork načítajú cez serverovú TMDb proxy podľa už priradeného externého ID,
+- v API režime sa živý popis a artwork načítajú cez serverovú TMDb proxy podľa už priradeného externého ID; server ich predvolene neukladá do SQLite,
 - pri seriáloch addon voliteľne dopĺňa sezóny a epizódy priamo z verejného Webshare search API a výsledok lokálne cachuje,
 - sekcia Filmy → Novinky používa iba overený dátum premiéry z offline TMDb matchingu.
 
@@ -191,3 +191,8 @@ Webshare search rozhranie neposkytuje úplný, disjunktný prefix partition.
 
 API štandardne počúva iba na `127.0.0.1:8787` a je určené pre nginx reverse proxy cez `/api/`.
 Podrobná architektúra a bezpečné nasadenie sú v `docs/CATALOG-SERVER.md`.
+
+Živá TMDb proxy používa `TMDB_LIVE_CACHE_ENABLED=false` ako bezpečný predvolený režim.
+Ak je API vystavené mimo lokálnej siete, musí byť chránené HTTPS, autentifikáciou a
+rate-limitom na reverse proxy. Verejný statický katalóg funguje aj bez tohto API;
+pri každej položke s TMDb identitou addon pridá priamy odkaz na živý popis.

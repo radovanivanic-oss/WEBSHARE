@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { createZipFile } = require("../lib/deterministic-zip");
 
 const VIDEO_ADDON_ID = "plugin.video.websharecrawler";
 const REPOSITORY_ADDON_ID = "repository.websharecrawler";
@@ -15,6 +16,7 @@ const DEFAULT_PUBLIC_REPOSITORY = "/home/radeco/ag";
 const DEFAULT_PUBLIC_BASE = "https://radovanivanic-oss.github.io/AG_repo/";
 const DEFAULT_SHORT_PUBLIC_REPOSITORY = path.join(path.dirname(DEFAULT_PUBLIC_REPOSITORY), "wsa-pages");
 const ROOT_SCHEMA = "webshare-atlas-kodi-distribution/v1";
+const TEXT_EXTENSIONS = new Set([".js", ".json", ".md", ".py", ".txt", ".xml"]);
 const PRIVATE_TEXT_RE = /127\.0\.0\.1|localhost|192\.168\.|(?:^|[^0-9])10\.[0-9]+\.[0-9]+\.[0-9]+|\/home\/radeco|gho_[A-Za-z0-9]+|Authorization:\s*\S+/iu;
 
 function run(command, args, options = {}) {
@@ -51,6 +53,17 @@ function stripDeclaration(xml) {
   return xml.replace(/^\s*<\?xml[^>]*\?>\s*/iu, "").trim();
 }
 
+function normalizedText(value) {
+  return String(value).replace(/\r\n?/gu, "\n");
+}
+
+function readDistributionFile(filePath) {
+  const bytes = fs.readFileSync(filePath);
+  return TEXT_EXTENSIONS.has(path.extname(filePath).toLowerCase())
+    ? Buffer.from(normalizedText(bytes.toString("utf8")), "utf8")
+    : bytes;
+}
+
 function ensureHttpsBase(value) {
   const base = String(value || "").trim();
   if (!/^https:\/\//iu.test(base) || /(?:localhost|127\.0\.0\.1|192\.168\.|10\.)/iu.test(base)) {
@@ -79,7 +92,7 @@ function copyTrackedAddon(repositoryRoot, addonId, destinationRoot) {
     const source = path.join(repositoryRoot, relative);
     const target = path.join(destinationRoot, relative);
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o750 });
-    fs.copyFileSync(source, target);
+    fs.writeFileSync(target, readDistributionFile(source), { mode: 0o640 });
   }
 }
 
@@ -106,9 +119,7 @@ function buildZip(stageRoot, addonId, zipPath) {
   };
   walk(path.join(stageRoot, addonId));
   if (!entries.length) throw new Error("KODI_ZIP_EMPTY:" + addonId);
-  fs.mkdirSync(path.dirname(zipPath), { recursive: true, mode: 0o750 });
-  run("zip", ["-X", "-q", zipPath, "-@"], { cwd: stageRoot, input: entries.join("\n") + "\n" });
-  return zipPath;
+  return createZipFile(zipPath, entries.map((entry) => ({ name: entry, bytes: fs.readFileSync(path.join(stageRoot, entry)) })));
 }
 
 function writeIfUnchangedOrNew(filePath, bytes) {
@@ -136,8 +147,8 @@ function cleanRepository(repositoryRoot) {
 function build(options) {
   const repositoryRoot = options.repositoryRoot;
   const publicBase = ensureHttpsBase(options.publicBase);
-  const videoXml = fs.readFileSync(path.join(repositoryRoot, VIDEO_ADDON_SOURCE), "utf8");
-  const repositoryXml = fs.readFileSync(path.join(repositoryRoot, REPOSITORY_ADDON_SOURCE), "utf8");
+  const videoXml = normalizedText(fs.readFileSync(path.join(repositoryRoot, VIDEO_ADDON_SOURCE), "utf8"));
+  const repositoryXml = normalizedText(fs.readFileSync(path.join(repositoryRoot, REPOSITORY_ADDON_SOURCE), "utf8"));
   const repositoryVersion = addonAttribute(repositoryXml, "version");
   if (addonAttribute(videoXml, "id") !== VIDEO_ADDON_ID || addonAttribute(videoXml, "version") !== options.videoVersion) throw new Error("KODI_VIDEO_ADDON_ID_OR_VERSION_MISMATCH");
   if (addonAttribute(repositoryXml, "id") !== REPOSITORY_ADDON_ID || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u.test(repositoryVersion)) throw new Error("KODI_REPOSITORY_ADDON_ID_OR_VERSION_MISMATCH");
@@ -149,7 +160,7 @@ function build(options) {
     copyTrackedAddon(repositoryRoot, VIDEO_ADDON_ID, stageRoot);
     const stageRepository = path.join(stageRoot, REPOSITORY_ADDON_ID);
     fs.mkdirSync(stageRepository, { recursive: true, mode: 0o750 });
-    fs.copyFileSync(path.join(repositoryRoot, REPOSITORY_ADDON_SOURCE), path.join(stageRepository, "addon.xml"));
+    fs.writeFileSync(path.join(stageRepository, "addon.xml"), Buffer.from(repositoryXml, "utf8"), { mode: 0o640 });
     setFixedTimes(stageRoot);
 
     const videoZipName = VIDEO_ADDON_ID + "-" + options.videoVersion + ".zip";

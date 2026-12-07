@@ -155,13 +155,14 @@ class TmdbLiveMetadata {
     this.config = config;
     this.database = database;
     this.logger = logger;
+    this.cacheEnabled = config.tmdbLiveCacheEnabled === true;
     this.client = axios.create({
       baseURL: TMDB_BASE_URL,
       timeout: config.tmdbLiveRequestTimeoutMs,
       headers: { Accept: "application/json", "User-Agent": "Webshare Media Server/1.0" },
     });
-    this.getCache = database.prepare("SELECT * FROM metadata_live_cache WHERE cache_key = ?");
-    this.putCache = database.prepare(`
+    this.getCache = this.cacheEnabled ? database.prepare("SELECT * FROM metadata_live_cache WHERE cache_key = ?") : null;
+    this.putCache = this.cacheEnabled ? database.prepare(`
       INSERT INTO metadata_live_cache(
         cache_key, external_source, external_id, media_type, language, payload_json,
         status, error_code, fetched_at, expires_at, stale_until
@@ -173,7 +174,7 @@ class TmdbLiveMetadata {
         fetched_at = excluded.fetched_at,
         expires_at = excluded.expires_at,
         stale_until = excluded.stale_until
-    `);
+    `) : null;
   }
 
   languages() {
@@ -182,6 +183,7 @@ class TmdbLiveMetadata {
   }
 
   writeCache(key, media, languages, payload, status, errorCode, ttlMilliseconds, staleMilliseconds) {
+    if (!this.putCache) return;
     const now = new Date().toISOString();
     this.putCache.run(
       key,
@@ -196,6 +198,10 @@ class TmdbLiveMetadata {
       addMilliseconds(now, ttlMilliseconds),
       addMilliseconds(now, staleMilliseconds)
     );
+  }
+
+  readCache(key) {
+    return this.getCache ? this.getCache.get(key) : null;
   }
 
   cachedPayload(row, options = {}) {
@@ -224,7 +230,7 @@ class TmdbLiveMetadata {
       : { ...media, external_source: "tmdb_search", external_id: titleCacheId(media) };
     const key = cacheKey(cacheMedia, languages);
     const now = new Date().toISOString();
-    const cached = this.getCache.get(key);
+    const cached = this.readCache(key);
     if (cached && cached.expires_at > now) {
       return this.cachedPayload(cached) || unavailable(media, cached.error_code || cached.status, { cached: true });
     }
@@ -318,7 +324,7 @@ class TmdbLiveMetadata {
     };
     let key = cacheKey(cacheMedia, languages);
     const now = new Date().toISOString();
-    const cached = this.getCache.get(key);
+    const cached = this.readCache(key);
     if (cached && cached.expires_at > now) {
       return this.cachedPayload(cached) || unavailable(media, cached.error_code || cached.status, { cached: true });
     }

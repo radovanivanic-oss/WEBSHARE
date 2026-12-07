@@ -95,7 +95,7 @@ Priame download URL sa nepoužívajú; stream sa odovzdáva iba po
 - verejný statický katalóg: zapnutý
 - živé doplnenie seriálov z Webshare: zapnuté
 - cache živých seriálov: 6 hodín
-- Ubuntu/API URL: nie je potrebná pre bežnú prevádzku
+- Ubuntu/API URL: nie je potrebná pre navigáciu; pre živé popisy musí ísť o verejne dostupnú HTTPS proxy alebo musí byť nastavený lokálny TMDb kľúč
 - resolver cache TTL: 6 hodín
 - stránkovanie: 50 položiek
 
@@ -129,7 +129,7 @@ Hotové:
 - pripnutie a skrytie položiek na hlavnej stránke
 - filmy / seriály / kvalita / roky / jazyk
 - Novinky iba podľa overeného TMDb `release_date`
-- živý popis a artwork cez serverovú TMDb proxy; pre statické záznamy bez externého ID je voliteľný lokálny TMDb kľúč
+- živý popis a artwork cez serverovú TMDb proxy bez zápisu popisu do hlavného katalógu; pri výpadku API sa zobrazí priamy TMDb odkaz
 - doplnenie chýbajúcich sezón, epizód a variantov cez živé Webshare search API
 - oddelenie spin-offov presnou zhodou názvu seriálu pred označením SxxEyy
 - čisté technické názvy Webshare verzií s HDR, Dolby Vision, kodekmi, jazykom a veľkosťou

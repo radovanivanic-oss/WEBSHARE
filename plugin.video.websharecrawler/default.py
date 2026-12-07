@@ -540,7 +540,7 @@ def api_root_menu():
     # Keep the home page short and predictable.  Detailed filters belong in
     # the two media sections; the reference addon does not make users pass a
     # wall of technical categories before reaching films or series.
-    add_directory("Hľadať", "api_search_menu")
+    add_directory("Vyhľadávanie", "api_search_menu")
     add_directory("Hľadať film", "api_search", {"category": "movies"})
     add_directory("Hľadať seriál", "api_search", {"category": "series"})
     add_directory("Filmy", "api_movies")
@@ -1621,7 +1621,12 @@ def tmdb_url_for_media(media, season=None, episode=None):
         if external_url:
             return external_url
     if not external_id.isdigit():
-        return ""
+        title = safe_text(media.get("title") or media.get("display_title"))
+        if not title:
+            return ""
+        media_type = media.get("media_type")
+        endpoint = "tv" if media_type in ("tv", "episode") or season is not None else "movie"
+        return "https://www.themoviedb.org/search/{}/?query={}".format(endpoint, urlencode({"query": title})[6:])
     media_type = media.get("media_type")
     if media_type == "episode" or (season is not None and episode is not None):
         show_id = external_id.split(":", 1)[0]

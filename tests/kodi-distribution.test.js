@@ -5,9 +5,9 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
 const test = require("node:test");
 const { build, md5 } = require("../scripts/publish-kodi-repository");
+const { listZipEntries } = require("../lib/deterministic-zip");
 
 function sha256(filePath) {
   return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
@@ -47,8 +47,8 @@ test("Kodi distribution build is complete, deterministic and publicly addressed"
 
   const pluginZip = path.join(firstRoot, "plugin.video.websharecrawler", "plugin.video.websharecrawler-0.8.37.zip");
   const repositoryZip = path.join(firstRoot, "repository.websharecrawler", "repository.websharecrawler-1.0.8.zip");
-  const pluginEntries = execFileSync("unzip", ["-Z1", pluginZip], { encoding: "utf8" }).trim().split(/\r?\n/u);
-  const repositoryEntries = execFileSync("unzip", ["-Z1", repositoryZip], { encoding: "utf8" }).trim().split(/\r?\n/u);
+  const pluginEntries = listZipEntries(pluginZip);
+  const repositoryEntries = listZipEntries(repositoryZip);
   assert.ok(pluginEntries.includes("plugin.video.websharecrawler/addon.xml"));
   assert.ok(repositoryEntries.includes("repository.websharecrawler/addon.xml"));
   assert.ok(pluginEntries.every((entry) => !/(?:\.git|runtime|__pycache__|\.pyc|\.sqlite|\.env)/iu.test(entry)));

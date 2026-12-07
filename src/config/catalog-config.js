@@ -10,6 +10,11 @@ function parseNumber(value, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+function parseBoolean(value, fallback = false) {
+  if (value === undefined || value === null || value === "") return fallback;
+  return ["1", "true", "yes", "on"].includes(String(value).trim().toLowerCase());
+}
+
 function parseCsv(value, fallback = []) {
   const source = value === undefined || value === null || value === "" ? fallback : value;
   const values = Array.isArray(source) ? source : String(source).split(",");
@@ -41,6 +46,9 @@ function getCatalogConfig(env = process.env) {
     tmdbCacheTtlDays: parsePositiveInteger(env.TMDB_CACHE_TTL_DAYS, 30),
     tmdbLiveRequestTimeoutMs: parsePositiveInteger(env.TMDB_LIVE_REQUEST_TIMEOUT_MS, 2500),
     tmdbLiveTotalTimeoutMs: parsePositiveInteger(env.TMDB_LIVE_TOTAL_TIMEOUT_MS, 5000),
+    // Live descriptions are intentionally not persisted by default.  Enable
+    // only when an operator explicitly accepts a server-side metadata cache.
+    tmdbLiveCacheEnabled: parseBoolean(env.TMDB_LIVE_CACHE_ENABLED, false),
     tmdbLiveCacheTtlHours: parsePositiveInteger(env.TMDB_LIVE_CACHE_TTL_HOURS, 6),
     tmdbLiveStaleTtlHours: parsePositiveInteger(env.TMDB_LIVE_STALE_TTL_HOURS, 168),
     tmdbLiveErrorTtlMinutes: parsePositiveInteger(env.TMDB_LIVE_ERROR_TTL_MINUTES, 5),
@@ -53,6 +61,7 @@ function getCatalogConfig(env = process.env) {
 module.exports = {
   getCatalogConfig,
   parseCsv,
+  parseBoolean,
   parseNumber,
   parsePositiveInteger,
 };

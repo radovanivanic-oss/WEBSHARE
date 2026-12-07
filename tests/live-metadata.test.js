@@ -8,7 +8,7 @@ const { getCatalogConfig } = require("../src/config/catalog-config");
 const { openCatalogDatabase } = require("../src/db/catalog-db");
 const { migrateDatabase } = require("../src/db/migrate");
 
-test("live metadata uses language fallback and then serves SQLite cache", async (t) => {
+test("live metadata uses language fallback without persisting descriptions", async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "webshare-live-metadata-test-"));
   const databasePath = path.join(directory, "catalog.sqlite");
   const database = openCatalogDatabase(databasePath);
@@ -58,10 +58,10 @@ test("live metadata uses language fallback and then serves SQLite cache", async 
   assert.equal(calls.length, 2);
 
   const second = await service.get(media);
-  assert.equal(second.cached, true);
+  assert.equal(second.cached, false);
   assert.equal(second.overview, "Český popis");
-  assert.equal(calls.length, 2);
-  assert.equal(database.prepare("SELECT COUNT(*) count FROM metadata_live_cache").get().count, 1);
+  assert.equal(calls.length, 4);
+  assert.equal(database.prepare("SELECT COUNT(*) count FROM metadata_live_cache").get().count, 0);
 });
 
 test("episode metadata chooses the exact series and loads the episode still/plot", async (t) => {

@@ -117,9 +117,6 @@ test("live metadata can resolve local TV shows by title", async (t) => {
   assert.equal(payload.runtimeMinutes, 22);
   assert.deepEqual(calls.map((call) => call.endpoint), ["/search/tv", "/tv/48891", "/tv/48891"]);
 
-  provider.client.get = async () => {
-    throw new Error("should use cache");
-  };
   const cached = await provider.get({
     id: 471485,
     title: "Brooklyn Nine-Nine",
@@ -127,8 +124,9 @@ test("live metadata can resolve local TV shows by title", async (t) => {
     external_source: null,
     external_id: null,
   });
-  assert.equal(cached.cached, true);
+  assert.equal(cached.cached, false);
   assert.equal(cached.overview, payload.overview);
+  assert.equal(calls.length, 6);
 });
 
 test("TMDb client enforces the configured minimum live request interval", async (t) => {

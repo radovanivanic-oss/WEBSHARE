@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Webshare Atlas crawler twice daily
+
+[Timer]
+OnCalendar=*-*-* 08,20:00:00 Europe/Bratislava
+Persistent=true
+RandomizedDelaySec=15m
+Unit=webshare-crawler.service
+
+[Install]
+WantedBy=timers.target

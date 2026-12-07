@@ -333,9 +333,17 @@ async function processJob(database, client, job, config, options) {
     const nextAttempt = nextRetryAt(selection.status, attempts, options.maxAttempts);
     database.prepare(`
       UPDATE metadata_jobs SET status = ?, attempts = attempts + 1, confidence = ?,
-        selected_source = 'tmdb', selected_external_id = ?, last_error = NULL,
+        selected_source = 'tmdb', selected_external_id = ?, last_error = ?,
         next_attempt_at = ?, locked_at = NULL, updated_at = ? WHERE id = ?
-    `).run(selection.status, selection.best?.score || null, selection.best?.result?.id || null, nextAttempt, now, job.id);
+    `).run(
+      selection.status,
+      selection.best?.score || null,
+      selection.best?.result?.id || null,
+      selection.status === "ambiguous" ? "ambiguous_tmdb_match" : "tmdb_title_not_found",
+      nextAttempt,
+      now,
+      job.id,
+    );
     return selection.status;
   }
   const details = await client.details(job.candidate_type, selection.best.result.id);
@@ -388,15 +396,14 @@ async function runWorker(options) {
   if (options.candidateType) { candidateFilters.push("candidate_type = ?"); candidateArgs.push(options.candidateType); }
   if (options.candidateKey) { candidateFilters.push("candidate_key = ?"); candidateArgs.push(options.candidateKey); }
   const candidateFilter = candidateFilters.length ? " AND " + candidateFilters.join(" AND ") : "";
-  const retryAmbiguousNow = options.retryFailed ? " OR status = 'ambiguous'" : "";
   const selectionArgs = [...statuses, ...candidateArgs, options.maxAttempts, nowIso(), perTypeLimit, options.limit];
   const jobs = database.prepare(`
     SELECT * FROM (
       SELECT metadata_jobs.*,
         ROW_NUMBER() OVER (PARTITION BY candidate_type ORDER BY ${orderBy}) AS type_rank
       FROM metadata_jobs
-      WHERE status IN (${placeholders})${candidateFilter} AND ((status NOT IN ('not_found', 'ambiguous') OR attempts < ?)${retryAmbiguousNow})
-        AND ((next_attempt_at IS NULL OR next_attempt_at <= ?${retryAmbiguousNow}) )
+      WHERE status IN (${placeholders})${candidateFilter} AND (status NOT IN ('not_found', 'ambiguous') OR attempts < ?)
+        AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
     ) ranked
     WHERE type_rank <= ?
     ORDER BY ${orderBy} LIMIT ?
