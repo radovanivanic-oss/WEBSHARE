@@ -13,7 +13,8 @@ function parseArgs(argv) {
     else if (arg === "--backup") options.backupPath = argv[++i];
     else if (arg === "--output-dir") options.outputDir = argv[++i];
     else if (arg === "--run-id") options.runId = argv[++i];
-    else if (arg === "--help") { console.log("usage: node scripts/apply-unclassified-purge.js --database PATH --plan PATH --expected-plan-sha256 HASH --backup PATH --output-dir DIR"); process.exit(0); }
+    else if (arg === "--offline") options.offline = true;
+    else if (arg === "--help") { console.log("usage: node scripts/apply-unclassified-purge.js --database PATH --plan PATH --expected-plan-sha256 HASH --backup PATH --output-dir DIR [--offline]"); process.exit(0); }
     else throw new Error(`unknown-argument:${arg}`);
   }
   for (const key of ["databasePath", "planPath", "expectedPlanSha256", "backupPath", "outputDir"]) if (!options[key]) throw new Error(`missing-${key}`);

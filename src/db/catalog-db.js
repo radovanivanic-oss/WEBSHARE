@@ -12,9 +12,19 @@ function configureConnection(database, options = {}) {
   database.pragma("cache_size = -65536");
 
   if (!options.readonly) {
-    database.pragma("journal_mode = WAL");
-    database.pragma("synchronous = NORMAL");
-    database.pragma("wal_autocheckpoint = 1000");
+    if (options.offline) {
+      // Offline maintenance runs on an isolated working copy and is verified
+      // before it replaces the production database. Avoiding WAL/fsync here
+      // prevents multi-hour purges on multi-gigabyte SQLite catalogs.
+      database.pragma("journal_mode = OFF");
+      database.pragma("synchronous = OFF");
+      database.pragma("temp_store = MEMORY");
+      database.pragma("cache_size = -262144");
+    } else {
+      database.pragma("journal_mode = WAL");
+      database.pragma("synchronous = NORMAL");
+      database.pragma("wal_autocheckpoint = 1000");
+    }
   }
 }
 

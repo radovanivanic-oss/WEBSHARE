@@ -80,6 +80,18 @@ test("planner and controlled purge delete only unknown scope and preserve classi
   } finally { db.close(); }
 });
 
+test("offline purge mode uses isolated non-WAL connection", async (t) => {
+  const local = await fixture(t);
+  const result = await applyUnclassifiedPurge({ ...applyOptions(local), offline: true });
+  assert.equal(result.committed, true);
+  assert.equal(result.deleted.media, 2);
+  const db = openCatalogDatabase(local.databasePath, { readonly: true, fileMustExist: true });
+  try {
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM media WHERE category='unknown'").get().count, 0);
+    assert.equal(db.pragma("quick_check", { simple: true }), "ok");
+  } finally { db.close(); }
+});
+
 test("purge fails closed on stale plan, digest mismatch, and injected transaction failure with full rollback", async (t) => {
   const stale = await fixture(t);
   const staleDb = openCatalogDatabase(stale.databasePath, { fileMustExist: true });
