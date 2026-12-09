@@ -436,6 +436,24 @@ class KodiSearchTests(unittest.TestCase):
                     addon.api_media({"category": category})
         self.assertEqual(content, ["movies", "tvshows", "videos"])
 
+    def test_public_catalog_genre_and_language_filter_routes_render_results(self):
+        client = mock.Mock()
+        client.filters.side_effect = lambda name, category: {
+            "genres": [{"value": "Science Fiction", "count": 1}],
+            "languages": [{"value": "CZ", "count": 1}],
+        }[name]
+        added, ended, add_patch, end_patch = self.capture_directory()
+        with add_patch, end_patch, mock.patch.object(addon, "catalog_api", return_value=client):
+            addon.api_genres_menu({"category": "movies"})
+            addon.api_languages_menu({"category": "movies"})
+
+        routes = [self.route_params(call) for call in added]
+        self.assertEqual(routes[0]["action"], "api_media")
+        self.assertEqual(routes[0]["genre"], "Science Fiction")
+        self.assertEqual(routes[1]["action"], "api_media")
+        self.assertEqual(routes[1]["language"], "CZ")
+        self.assertEqual(ended[-1][1], {"succeeded": True})
+
     def test_api_media_uses_correct_kodi_mediatype_for_episode_and_video(self):
         captured = []
         with mock.patch.object(addon.xbmcplugin, "addDirectoryItem", side_effect=lambda *args, **kwargs: captured.append(args[2])):

@@ -650,6 +650,11 @@ def api_filter_menu(params, filter_name, param_key):
         xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         return
 
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        notify("Katalógové API vrátilo neplatný zoznam filtrov", xbmcgui.NOTIFICATION_ERROR)
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        return
+
     for row in rows:
         value = row.get("value")
         if value in (None, ""):
@@ -1722,7 +1727,11 @@ def api_media_seasons(media_id, detail, meta=None):
         meta = api_detail_meta(detail, live_series_metadata)
     try:
         response = catalog_api().seasons(media_id) or {}
+        if not isinstance(response, dict):
+            raise CatalogApiError("Katalógové API vrátilo neplatné série")
         seasons = response.get("data") or []
+        if not isinstance(seasons, list) or any(not isinstance(season, dict) for season in seasons):
+            raise CatalogApiError("Katalógové API vrátilo neplatné série")
     except CatalogApiError as exc:
         notify(str(exc), xbmcgui.NOTIFICATION_ERROR)
         seasons = []
@@ -1821,7 +1830,15 @@ def api_media_season(params):
         notify(str(exc), xbmcgui.NOTIFICATION_ERROR)
         xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
         return
+    if not isinstance(response, dict):
+        notify("Katalógové API vrátilo neplatné epizódy", xbmcgui.NOTIFICATION_ERROR)
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        return
     static_episodes = response.get("data", []) or []
+    if not isinstance(static_episodes, list) or any(not isinstance(episode, dict) for episode in static_episodes):
+        notify("Katalógové API vrátilo neplatné epizódy", xbmcgui.NOTIFICATION_ERROR)
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+        return
     live_files = []
     try:
         live_files = load_live_series_files(media_id, detail, [safe_int(season)])

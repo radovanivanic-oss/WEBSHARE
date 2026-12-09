@@ -16,7 +16,7 @@ from resources.lib.catalog_api import CatalogApiError
 from resources.lib.paths import profile_path
 
 
-USER_AGENT = "Webshare Atlas Public Catalog/0.8.38"
+USER_AGENT = "Webshare Atlas Public Catalog/0.8.39"
 ROOT_SCHEMA = "webshare-atlas-public-catalog/v1"
 TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 PUBLIC_CATALOG_RELEASE_REPOSITORY = "radovanivanic-oss/AG_repo"
@@ -109,9 +109,12 @@ class PublicCatalogClient(object):
         self._manifest = None
         self._pointer = None
         self._records = {}
+        self._details = {}
         self._search_indexes = {}
         self._objects = {}
         self._episode_records = {}
+        self._episode_parent_map = None
+        self._file_filter_sets_cache = {}
         self._recent_episode_rows = None
         self._pending_activation = False
 
@@ -166,9 +169,12 @@ class PublicCatalogClient(object):
         previous_generation = self._manifest.get("generation_id") if self._manifest else None
         if previous_generation and previous_generation != manifest.get("generation_id"):
             self._records = {}
+            self._details = {}
             self._search_indexes = {}
             self._objects = {}
             self._episode_records = {}
+            self._episode_parent_map = None
+            self._file_filter_sets_cache = {}
             self._recent_episode_rows = None
         if pointer.get("manifest_sha256") and _sha256(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) != pointer.get("manifest_sha256"):
             # GitHub raw files normally preserve the builder's trailing newline; accept the
@@ -290,6 +296,222 @@ class PublicCatalogClient(object):
         self._search_indexes[category] = index
         return records
 
+    def _category_details(self, category):
+        """Return metadata-rich records for one public-catalog category.
+
+        Schema v2 deliberately keeps plot and genres out of listing shards.
+        Filters must therefore read the matching detail shards instead of
+        assuming that a lean listing row contains all metadata.
+        """
+        if category in self._details:
+            return self._details[category]
+
+        details_manifest = self._ensure_manifest().get("details") or {}
+        category_manifest = next(
+            (row for row in details_manifest.get("categories", [])
+             if row.get("category") == category),
+            None,
+        )
+        shards = (category_manifest or {}).get("shards")
+        if shards is None:
+            # Schema v1 and small test fixtures may expose one flat shard
+            # list.  The rows themselves still carry their category.
+            shards = details_manifest.get("shards") or []
+
+        records = []
+        for shard in shards:
+            records.extend(self._object(shard))
+        if not category_manifest and records:
+            records = [row for row in records if row.get("category") in (None, category)]
+        if not records:
+            records = self._category_records(category)
+        self._details[category] = records
+        return records
+
+    def _root_category_by_id(self):
+        result = {}
+        for row in self._ensure_manifest().get("categories", []):
+            category = row.get("category")
+            for record in self._category_records(category):
+                try:
+                    result[int(record.get("id"))] = category
+                except (TypeError, ValueError):
+                    continue
+        return result
+
+    def _episode_parents(self):
+        if self._episode_parent_map is not None:
+            return self._episode_parent_map
+        result = {}
+        for shard in (self._ensure_manifest().get("episodes") or {}).get("shards", []):
+            for group in self._object(shard):
+                try:
+                    parent_id = int(group.get("id"))
+                except (TypeError, ValueError):
+                    continue
+                for episode in group.get("episodes") or []:
+                    try:
+                        result[int(episode.get("id"))] = parent_id
+                    except (TypeError, ValueError):
+                        continue
+        self._episode_parent_map = result
+        return result
+
+    @staticmethod
+    def _file_values(file_row, key):
+        value = file_row.get(key)
+        if isinstance(value, (list, tuple, set)):
+            values = value
+        elif value in (None, ""):
+            values = []
+        else:
+            values = [value]
+        return [str(item).strip() for item in values if str(item).strip()]
+
+    def _file_filter_sets(self, category=None):
+        """Build media-id sets for file languages and resolutions.
+
+        File records are keyed by episode id for TV content.  The parent
+        series id is added as well so a series filter matches when any of its
+        playable episodes has the selected language or quality.
+        """
+        cache_key = category or "*"
+        if cache_key in self._file_filter_sets_cache:
+            return self._file_filter_sets_cache[cache_key]
+
+        root_categories = self._root_category_by_id()
+        episode_parents = self._episode_parents()
+        languages = {}
+        qualities = {}
+
+        for shard in (self._ensure_manifest().get("files") or {}).get("shards", []):
+            for group in self._object(shard):
+                try:
+                    owner_id = int(group.get("id"))
+                except (TypeError, ValueError):
+                    continue
+                target_id = episode_parents.get(owner_id, owner_id)
+                target_category = root_categories.get(target_id)
+                if category and target_category != category:
+                    continue
+                ids = [owner_id]
+                if target_id != owner_id:
+                    ids.append(target_id)
+                for file_row in group.get("files") or []:
+                    language_values = self._file_values(file_row, "languages")
+                    quality = str(file_row.get("resolution") or "").strip()
+                    for media_id in ids:
+                        for value in language_values:
+                            entry = languages.setdefault(value.casefold(), {"value": value, "ids": set()})
+                            entry["ids"].add(media_id)
+                        if quality:
+                            entry = qualities.setdefault(quality.casefold(), {"value": quality, "ids": set()})
+                            entry["ids"].add(media_id)
+
+        result = {"languages": languages, "qualities": qualities}
+        self._file_filter_sets_cache[cache_key] = result
+        return result
+
+    @staticmethod
+    def _genre_values(row):
+        values = []
+        seen = set()
+        for genre in row.get("genres") or []:
+            value = genre.get("name") if isinstance(genre, dict) else genre
+            value = str(value or "").strip()
+            key = value.casefold()
+            if value and key not in seen:
+                values.append(value)
+                seen.add(key)
+        return values
+
+    def _genre_media_ids(self, categories, wanted):
+        wanted = str(wanted or "").casefold()
+        media_ids = set()
+        for category_name in categories:
+            for row in self._category_details(category_name):
+                if any(value.casefold() == wanted for value in self._genre_values(row)):
+                    try:
+                        media_ids.add(int(row.get("id")))
+                    except (TypeError, ValueError):
+                        continue
+
+        # Episode listings use episode ids, while genre metadata belongs to
+        # the parent series.  Include those ids so the same filter works for
+        # both the series view and the episode view.
+        for episode_id, parent_id in self._episode_parents().items():
+            if parent_id in media_ids:
+                media_ids.add(episode_id)
+        return media_ids
+
+    def filters(self, name, category=None):
+        """Return the same filter contract as the catalog API.
+
+        The Kodi addon defaults to the immutable public catalog, so this
+        method is required even when the private HTTP API is disabled.
+        """
+        if name not in ("years", "genres", "qualities", "languages"):
+            raise PublicCatalogError("Neplatný filter.")
+
+        categories = [category] if category else [
+            row.get("category") for row in self._ensure_manifest().get("categories", [])
+        ]
+        counts = {}
+        media_ids_by_value = {}
+
+        if name == "genres":
+            for category_name in categories:
+                for row in self._category_details(category_name):
+                    try:
+                        media_id = int(row.get("id"))
+                    except (TypeError, ValueError):
+                        continue
+                    for value in self._genre_values(row):
+                        key = value.casefold()
+                        media_ids_by_value.setdefault(key, set()).add(media_id)
+                        counts.setdefault(key, value)
+        elif name == "years":
+            for category_name in categories:
+                for row in self._category_records(category_name):
+                    value = row.get("year")
+                    if value in (None, ""):
+                        continue
+                    try:
+                        value = int(value)
+                    except (TypeError, ValueError):
+                        continue
+                    key = str(value)
+                    media_ids_by_value.setdefault(key, set()).add(int(row.get("id")))
+                    counts.setdefault(key, value)
+        else:
+            evidence = self._file_filter_sets(category)
+            for key, entry in evidence[name].items():
+                counts[key] = entry["value"]
+                media_ids_by_value[key] = entry["ids"]
+            if category:
+                # The menu represents category roots (especially TV shows),
+                # not every episode that supplied the evidence.
+                root_ids = set()
+                for row in self._category_records(category):
+                    try:
+                        root_ids.add(int(row.get("id")))
+                    except (TypeError, ValueError):
+                        continue
+                media_ids_by_value = {
+                    key: media_ids.intersection(root_ids)
+                    for key, media_ids in media_ids_by_value.items()
+                }
+
+        values = []
+        for key, media_ids in media_ids_by_value.items():
+            value = counts[key]
+            values.append({"value": value, "count": len(media_ids)})
+        if name == "years":
+            values.sort(key=lambda row: int(row["value"]), reverse=True)
+        else:
+            values.sort(key=lambda row: (-int(row["count"]), str(row["value"]).casefold()))
+        return values
+
     def _listing_page(self, category, sort, page, limit):
         listing = next(
             (row for row in self._ensure_manifest().get("listings", [])
@@ -358,8 +580,18 @@ class PublicCatalogClient(object):
         if params.get("year"):
             rows = [row for row in rows if int(row.get("year") or 0) == int(params["year"])]
         if params.get("genre"):
-            wanted = str(params["genre"]).casefold()
-            rows = [row for row in rows if any(str(g.get("name") if isinstance(g, dict) else g).casefold() == wanted for g in row.get("genres") or [])]
+            genre_ids = self._genre_media_ids(categories, params["genre"])
+            rows = [row for row in rows if int(row.get("id") or 0) in genre_ids]
+        if params.get("language"):
+            evidence = self._file_filter_sets(category)
+            entry = evidence["languages"].get(str(params["language"]).casefold(), {})
+            media_ids = entry.get("ids", set())
+            rows = [row for row in rows if int(row.get("id") or 0) in media_ids]
+        if params.get("quality"):
+            evidence = self._file_filter_sets(category)
+            entry = evidence["qualities"].get(str(params["quality"]).casefold(), {})
+            media_ids = entry.get("ids", set())
+            rows = [row for row in rows if int(row.get("id") or 0) in media_ids]
         reverse = str(params.get("order", "desc")).lower() != "asc"
         if sort in ("release_date_desc", "series_release_date_desc"):
             today = date.today().isoformat()

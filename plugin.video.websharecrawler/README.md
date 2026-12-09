@@ -73,7 +73,9 @@ Lokálna cache obsahuje:
 - série, sezóny, epizódy a hrateľné varianty
 - ident, názov, kvalita, jazyk, veľkosť a metadata pre zobrazenie
 
-Žáner zatiaľ nie je indexovaný, lebo aktuálny crawler katalóg ho nedodáva spoľahlivo.
+Filtre sa načítavajú až pri otvorení menu: žánre z detailových TMDb záznamov,
+jazyky a kvalita z hrateľných súborových variantov. Do katalógu sa týmto
+neukladá nový popis ani filter; filter sa vždy vyhodnotí z aktuálnej generácie.
 
 ## Resolver
 
@@ -127,14 +129,14 @@ Hotové:
 - domovská stránka s rýchlym hľadaním, uloženými filtrami a pripnutými položkami
 - pokročilý lokálny filter
 - pripnutie a skrytie položiek na hlavnej stránke
-- filmy / seriály / kvalita / roky / jazyk
+- filmy / seriály / kvalita / roky / žánre / jazyk a titulky
 - Novinky iba podľa overeného TMDb `release_date`
 - živý popis a artwork cez serverovú TMDb proxy bez zápisu popisu do hlavného katalógu; pri výpadku API sa zobrazí priamy TMDb odkaz
 - doplnenie chýbajúcich sezón, epizód a variantov cez živé Webshare search API
 - oddelenie spin-offov presnou zhodou názvu seriálu pred označením SxxEyy
 - čisté technické názvy Webshare verzií s HDR, Dolby Vision, kodekmi, jazykom a veľkosťou
-- Žánre s bezpečným fallbackom na neznáme/neurčené
-- Dabing / titulky odvodené heuristicky z názvu súboru
+- Žánre načítané z detailov verejného katalógu pri otvorení filtra
+- Dabing / titulky a kvalita odvodené z hrateľných variantov, nie iba z názvu
 - stránkované listingy
 - obľúbené
 - história

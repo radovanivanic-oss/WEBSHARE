@@ -121,6 +121,27 @@ class PublicCatalogTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in native["data"]], [1000727])
         self.assertEqual([row["id"] for row in english["data"]], [1000727])
 
+    def test_static_catalog_filters_match_metadata_and_playable_files(self):
+        client = self.client()
+        client._objects["f"] = [{
+            "id": 272158,
+            "files": [{
+                "id": 1,
+                "ident": "fixture-ident",
+                "name": "Inception.CZ.1080p.mkv",
+                "languages": ["CZ"],
+                "resolution": "1080p",
+                "needs_file_link": True,
+            }],
+        }]
+
+        self.assertEqual(client.filters("genres", "movies"), [{"value": "Science Fiction", "count": 1}])
+        self.assertEqual(client.filters("languages", "movies"), [{"value": "CZ", "count": 1}])
+        self.assertEqual(client.filters("qualities", "movies"), [{"value": "1080p", "count": 1}])
+        self.assertEqual(client.media(category="movies", genre="Science Fiction")["data"][0]["id"], 272158)
+        self.assertEqual(client.media(category="movies", language="CZ")["data"][0]["id"], 272158)
+        self.assertEqual(client.media(category="movies", quality="1080p")["data"][0]["id"], 272158)
+
     def test_v2_listing_is_lean_and_detail_loads_rich_metadata_on_demand(self):
         client = self.client()
         self.assertNotIn("overview", client._objects["m"][0])
