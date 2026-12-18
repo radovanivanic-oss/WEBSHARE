@@ -44,7 +44,7 @@ function fixture(t) {
   media.run(31, "movie:31", null, null, "movie", "movies", "Inactive movie", null, 2026, null, null, null, null, null, "[]", null, null, null, "[]", "[]", null, "[]", null, null, 0, null, null, null, null, "2026-01-01", 0);
   db.prepare("INSERT INTO media_aliases VALUES(1,20,'The Completion of Marriage',NULL,'tmdb')").run();
   const file = db.prepare("INSERT INTO files VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-  file.run(100, "movie-ident", "Inception.mkv", 100, "mkv", "1080p", "web", "h264", "aac", 0, 0, "[]", 0, 1, 1, 0, 0, 10, 1, 1);
+  file.run(100, "movie-ident", "Inception.mkv", 100, "mkv", "1080p", "web", "h264", "aac", 0, 0, "[\"CZ\"]", 0, 1, 1, 0, 0, 10, 1, 1);
   file.run(101, "episode-ident", "show S01E01.mkv", 100, "mkv", "1080p", "web", "h264", "aac", 0, 0, "[]", 0, 1, 1, 0, 0, 21, 1, 1);
   file.run(102, "inactive-ident", "inactive.mkv", 100, "mkv", "1080p", "web", "h264", "aac", 0, 0, "[]", 0, 1, 1, 0, 0, 31, 1, 1);
   file.run(103, "orphan-ident", "orphan.mkv", 100, "mkv", "1080p", "web", "h264", "aac", 0, 0, "[]", 0, 1, 1, 0, 0, 999999, 1, 1);
@@ -67,7 +67,9 @@ test("builds and validates a deterministic public media/series/files read model"
   assert.equal(manifest.build_source_commit, "fixture-commit");
   assert.ok(manifest.categories.find(x => x.category === "series").record_count === 1);
   assert.ok(manifest.search_indexes.categories.find(x => x.category === "movies").token_count > 0);
-  assert.ok(manifest.filter_indexes.categories.find(x => x.category === "movies"));
+  const movieFilters = manifest.filter_indexes.categories.find(x => x.category === "movies");
+  assert.ok(movieFilters);
+  assert.equal(movieFilters.value_counts.languages, 1);
   const movieShard = manifest.categories.find(x => x.category === "movies").shards[0].sha256;
   const movies = JSON.parse(require("zlib").gunzipSync(fs.readFileSync(path.join(result.root, "generations", "fixture-1", "objects", movieShard + ".json.gz"))).toString("utf8"));
   assert.deepEqual(movies.map(row => row.id), [10]);
