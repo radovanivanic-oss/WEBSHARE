@@ -1176,8 +1176,11 @@ def api_media(params):
         category_label = {
             "movies": "Filmy",
             "series": "Seriály",
+            "documentaries": "Dokumentárne",
             "concerts": "Koncerty",
             "sports": "Šport",
+            "kids": "Detské",
+            "anime": "Anime",
             "music-videos": "Hudobné videá",
             "other": "Ostatné",
         }.get(params.get("category"), "Katalóg")

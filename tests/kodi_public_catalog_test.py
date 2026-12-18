@@ -121,6 +121,35 @@ class PublicCatalogTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in native["data"]], [1000727])
         self.assertEqual([row["id"] for row in english["data"]], [1000727])
 
+    def test_precomputed_category_indexes_avoid_loading_the_whole_category(self):
+        client = self.client()
+
+        def bucket(token):
+            return int(hashlib.sha256(token.encode("utf-8")).hexdigest()[:2], 16) % 16
+
+        tokens = {"pociatok": [272158], "inception": [272158]}
+        buckets = {}
+        for token, ids in tokens.items():
+            buckets.setdefault(bucket(token), {})[token] = ids
+        search_shards = []
+        for value, payload in buckets.items():
+            digest = "search-{}".format(value)
+            search_shards.append({"sha256": digest, "bucket": value})
+            client._objects[digest] = {"tokens": payload}
+        client._manifest["search_indexes"] = {"categories": [{"category": "movies", "shards": search_shards}]}
+        client._manifest["filter_indexes"] = {"categories": [{"category": "movies", "sha256": "filters-movies"}]}
+        client._objects["filters-movies"] = {
+            "years": [{"value": 2010, "ids": [272158]}],
+            "genres": [],
+            "languages": [{"value": "CZ", "ids": [272158]}],
+            "qualities": [{"value": "1080p", "ids": [272158]}],
+        }
+
+        result = client.search("Inception", category="movies")
+        self.assertEqual([row["id"] for row in result["data"]], [272158])
+        self.assertEqual(client.filters("years", "movies"), [{"value": 2010, "count": 1}])
+        self.assertEqual(client.media(category="movies", language="CZ")["data"][0]["id"], 272158)
+
     def test_static_catalog_filters_match_metadata_and_playable_files(self):
         client = self.client()
         client._objects["f"] = [{

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 from datetime import date
 from urllib.parse import quote, urljoin, urlparse
 from urllib.request import Request, urlopen
@@ -16,7 +17,7 @@ from resources.lib.catalog_api import CatalogApiError
 from resources.lib.paths import profile_path
 
 
-USER_AGENT = "Webshare Atlas Public Catalog/0.8.39"
+USER_AGENT = "Webshare Atlas Public Catalog/0.8.40"
 ROOT_SCHEMA = "webshare-atlas-public-catalog/v1"
 TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 PUBLIC_CATALOG_RELEASE_REPOSITORY = "radovanivanic-oss/AG_repo"
@@ -29,11 +30,13 @@ OBJECT_SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 def _tokens(value):
     result = []
     for raw in TOKEN_RE.findall(value or ""):
-        # Preserve native scripts; strip accents only from Latin tokens.
-        folded = raw.casefold()
-        if all("a" <= char.lower() <= "z" or char in "áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ" for char in raw):
-            import unicodedata
-            folded = "".join(ch for ch in unicodedata.normalize("NFKD", raw) if not unicodedata.combining(ch)).casefold()
+        # Match the public builder: Unicode compatibility normalization,
+        # accent removal and case folding make search deterministic across
+        # Kodi, the crawler and all supported catalog languages.
+        folded = "".join(
+            ch for ch in unicodedata.normalize("NFKD", raw)
+            if not unicodedata.combining(ch)
+        ).casefold()
         result.append(folded)
     return [token for token in result if token]
 
@@ -111,6 +114,7 @@ class PublicCatalogClient(object):
         self._records = {}
         self._details = {}
         self._search_indexes = {}
+        self._filter_indexes = {}
         self._objects = {}
         self._episode_records = {}
         self._episode_parent_map = None
@@ -164,13 +168,14 @@ class PublicCatalogClient(object):
                 pass
 
     def _activate_manifest(self, pointer, manifest, pointer_url, manifest_url, persist_active=False):
-        if manifest.get("schema") != ROOT_SCHEMA or manifest.get("schema_version") not in (1, 2) or manifest.get("unclassified_exported") != 0:
+        if manifest.get("schema") != ROOT_SCHEMA or manifest.get("schema_version") not in (1, 2, 3) or manifest.get("unclassified_exported") != 0:
             raise PublicCatalogError("Verejný katalóg má neplatnú schému")
         previous_generation = self._manifest.get("generation_id") if self._manifest else None
         if previous_generation and previous_generation != manifest.get("generation_id"):
             self._records = {}
             self._details = {}
             self._search_indexes = {}
+            self._filter_indexes = {}
             self._objects = {}
             self._episode_records = {}
             self._episode_parent_map = None
@@ -270,7 +275,7 @@ class PublicCatalogClient(object):
             raise PublicCatalogError(str(exc))
 
     def categories(self):
-        labels = {"movies": "Filmy", "series": "Seriály", "concerts": "Koncerty", "sports": "Šport", "music-videos": "Hudobné videá", "other": "Ostatné"}
+        labels = {"movies": "Filmy", "series": "Seriály", "documentaries": "Dokumentárne", "concerts": "Koncerty", "sports": "Šport", "kids": "Detské", "anime": "Anime", "music-videos": "Hudobné videá", "other": "Ostatné"}
         return [{"id": row["category"], "title": labels.get(row["category"], row["category"]), "count": row["record_count"]} for row in self._ensure_manifest().get("categories", [])]
 
     def _category_records(self, category):
@@ -295,6 +300,81 @@ class PublicCatalogClient(object):
                 index.setdefault(token, set()).add(int(row.get("id") or 0))
         self._search_indexes[category] = index
         return records
+
+    def _category_entry(self, category):
+        for row in self._ensure_manifest().get("categories", []):
+            if row.get("category") == category:
+                return row
+        return None
+
+    def _category_records_for_ids(self, category, ids):
+        wanted = {int(value) for value in ids}
+        if not wanted:
+            return []
+        entry = self._category_entry(category)
+        if not entry:
+            return []
+        shard_range = int(self._ensure_manifest().get("shard_range") or 25000)
+        ranges = {value // shard_range for value in wanted}
+        rows = []
+        for shard in entry.get("shards", []):
+            if int(shard.get("range", -1)) not in ranges:
+                continue
+            rows.extend(row for row in self._object(shard) if int(row.get("id") or 0) in wanted)
+        return rows
+
+    @staticmethod
+    def _token_bucket(token, bucket_count=16):
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()[:2]
+        return int(digest, 16) % max(1, int(bucket_count))
+
+    def _search_index_entry(self, category):
+        for row in (self._ensure_manifest().get("search_indexes") or {}).get("categories", []):
+            if row.get("category") == category:
+                return row
+        return None
+
+    def _search_ids(self, category, query):
+        entry = self._search_index_entry(category)
+        if not entry:
+            return None
+        tokens = _tokens(query)
+        if not tokens:
+            return set()
+        bucket_count = int((self._ensure_manifest().get("search_indexes") or {}).get("bucket_count") or entry.get("bucket_count") or 16)
+        shards = {int(row.get("bucket")): row for row in entry.get("shards", []) if row.get("bucket") is not None}
+        by_token = {}
+        for token in set(tokens):
+            bucket = self._token_bucket(token, bucket_count)
+            shard = shards.get(bucket)
+            if not shard:
+                by_token[token] = set()
+                continue
+            cache_key = (category, bucket)
+            if cache_key not in self._search_indexes:
+                payload = self._object(shard)
+                self._search_indexes[cache_key] = payload.get("tokens", payload)
+            by_token[token] = set(self._search_indexes[cache_key].get(token, []))
+        return set.intersection(*by_token.values()) if by_token else set()
+
+    def _filter_index_entry(self, category):
+        for row in (self._ensure_manifest().get("filter_indexes") or {}).get("categories", []):
+            if row.get("category") == category:
+                return row
+        return None
+
+    def _filter_ids(self, category, name, wanted):
+        entry = self._filter_index_entry(category)
+        if not entry:
+            return None
+        if category not in self._filter_indexes:
+            self._filter_indexes[category] = self._object(entry)
+        normalized = str(wanted or "").casefold()
+        ids = set()
+        for row in self._filter_indexes[category].get(name, []):
+            if str(row.get("value") or "").casefold() == normalized:
+                ids.update(int(value) for value in row.get("ids", []))
+        return ids
 
     def _category_details(self, category):
         """Return metadata-rich records for one public-catalog category.
@@ -456,6 +536,27 @@ class PublicCatalogClient(object):
         categories = [category] if category else [
             row.get("category") for row in self._ensure_manifest().get("categories", [])
         ]
+        if (self._ensure_manifest().get("filter_indexes") or {}).get("categories"):
+            merged = {}
+            for category_name in categories:
+                entry = self._filter_index_entry(category_name)
+                if not entry:
+                    continue
+                if category_name not in self._filter_indexes:
+                    self._filter_indexes[category_name] = self._object(entry)
+                for row in self._filter_indexes[category_name].get(name, []):
+                    key = str(row.get("value") or "").casefold()
+                    if not key:
+                        continue
+                    if key not in merged:
+                        merged[key] = {"value": row.get("value"), "ids": set()}
+                    merged[key]["ids"].update(int(value) for value in row.get("ids", []))
+            values = [{"value": row["value"], "count": len(row["ids"])} for row in merged.values()]
+            if name == "years":
+                values.sort(key=lambda row: int(row["value"]), reverse=True)
+            else:
+                values.sort(key=lambda row: (-int(row["count"]), str(row["value"]).casefold()))
+            return values
         counts = {}
         media_ids_by_value = {}
 
@@ -565,10 +666,24 @@ class PublicCatalogClient(object):
         else:
             rows = []
             for category_name in categories:
-                rows.extend(self._category_records(category_name))
+                candidate_ids = None
+                query_indexed = bool(query and self._search_index_entry(category_name))
+                if query_indexed:
+                    candidate_ids = self._search_ids(category_name, query)
+                for filter_name, filter_value in (("years", params.get("year")), ("genres", params.get("genre")), ("languages", params.get("language")), ("qualities", params.get("quality"))):
+                    if not filter_value:
+                        continue
+                    indexed_ids = self._filter_ids(category_name, filter_name, filter_value)
+                    if indexed_ids is not None:
+                        candidate_ids = indexed_ids if candidate_ids is None else candidate_ids.intersection(indexed_ids)
+                if candidate_ids is None:
+                    rows.extend(self._category_records(category_name))
+                else:
+                    rows.extend(self._category_records_for_ids(category_name, candidate_ids))
         if media_type:
             rows = [row for row in rows if row.get("media_type") == media_type]
-        if query:
+        query_indexed = bool(query and categories and all(self._search_index_entry(category_name) for category_name in categories) and media_type != "episode")
+        if query and not query_indexed:
             query_tokens = _tokens(query)
             candidate_ids = None
             for category_name in categories:
@@ -577,17 +692,21 @@ class PublicCatalogClient(object):
                 category_ids = set.intersection(*token_ids) if token_ids else set()
                 candidate_ids = category_ids if candidate_ids is None else candidate_ids.union(category_ids)
             rows = [row for row in rows if int(row.get("id") or 0) in (candidate_ids or set())]
-        if params.get("year"):
+        year_indexed = bool(params.get("year") and categories and all(self._filter_index_entry(category_name) for category_name in categories) and media_type != "episode")
+        genre_indexed = bool(params.get("genre") and categories and all(self._filter_index_entry(category_name) for category_name in categories) and media_type != "episode")
+        language_indexed = bool(params.get("language") and categories and all(self._filter_index_entry(category_name) for category_name in categories) and media_type != "episode")
+        quality_indexed = bool(params.get("quality") and categories and all(self._filter_index_entry(category_name) for category_name in categories) and media_type != "episode")
+        if params.get("year") and not year_indexed:
             rows = [row for row in rows if int(row.get("year") or 0) == int(params["year"])]
-        if params.get("genre"):
+        if params.get("genre") and not genre_indexed:
             genre_ids = self._genre_media_ids(categories, params["genre"])
             rows = [row for row in rows if int(row.get("id") or 0) in genre_ids]
-        if params.get("language"):
+        if params.get("language") and not language_indexed:
             evidence = self._file_filter_sets(category)
             entry = evidence["languages"].get(str(params["language"]).casefold(), {})
             media_ids = entry.get("ids", set())
             rows = [row for row in rows if int(row.get("id") or 0) in media_ids]
-        if params.get("quality"):
+        if params.get("quality") and not quality_indexed:
             evidence = self._file_filter_sets(category)
             entry = evidence["qualities"].get(str(params["quality"]).casefold(), {})
             media_ids = entry.get("ids", set())
