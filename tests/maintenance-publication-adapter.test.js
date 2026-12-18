@@ -18,8 +18,13 @@ test("B55 pointer is deterministic and uses the public catalog schema", () => {
 });
 
 test("B55 object references are unique and content-addressed", () => {
-  const m = { categories: [{ shards: [{ name: "a".repeat(64) + ".json.gz", sha256: "a".repeat(64), compressed_bytes: 1 }] }], details: { shards: [] }, listings: [], files: { shards: [] }, episodes: { shards: [] } };
-  assert.equal(a.objectReferences(m).size, 1);
+  const m = {
+    categories: [{ shards: [{ name: "a".repeat(64) + ".json.gz", sha256: "a".repeat(64), compressed_bytes: 1 }] }],
+    details: { shards: [] }, listings: [], files: { shards: [] }, episodes: { shards: [] },
+    search_indexes: { categories: [{ shards: [{ name: "b".repeat(64) + ".json.gz", sha256: "b".repeat(64), compressed_bytes: 2 }] }] },
+    filter_indexes: { categories: [{ name: "c".repeat(64) + ".json.gz", sha256: "c".repeat(64), compressed_bytes: 3 }] },
+  };
+  assert.equal(a.objectReferences(m).size, 3);
   assert.throws(() => a.objectReferences({ categories: [{ shards: [{ name: "bad.json.gz", sha256: "a".repeat(64) }] }] }), /INVALID_PUBLIC_OBJECT_REFERENCE/);
 });
 
