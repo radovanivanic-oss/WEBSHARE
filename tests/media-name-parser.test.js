@@ -28,6 +28,13 @@ test("parses episode and groups versions", () => {
   assert.equal(buildCandidate(first).lookupKey, "tv|the-last-of-us");
 });
 
+test("recognizes short Webshare dubbing and subtitle markers", () => {
+  const dubbed = parseMediaName("Tulsa King S04E09 1080p CZ dab.mkv");
+  const subtitled = parseMediaName("Tulsa King S04E09 1080p CZ tit-ai.mkv");
+  assert.equal(dubbed.hasDubbing, true);
+  assert.equal(subtitled.hasSubtitles, true);
+});
+
 test("recognizes special candidate types without forcing a movie", () => {
   assert.equal(parseMediaName("Metallica.Live.in.Moscow.1991.mkv").candidateType, "concert");
   assert.equal(parseMediaName("Formula.1.2026.Round.05.mkv").candidateType, "sports");

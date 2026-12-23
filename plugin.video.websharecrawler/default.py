@@ -1389,7 +1389,7 @@ def load_all_api_files(media_id):
 
 def api_file_list_item(file_row, detail, meta):
     """Build a reference-style source ListItem without adding a directory row."""
-    languages = file_row.get("languages") or []
+    languages, has_dubbing, has_subtitles = file_language_flags(file_row)
     quality = file_row.get("resolution") or "unknown"
     row = {
         "ident": file_row.get("ident") or "",
@@ -1403,8 +1403,8 @@ def api_file_list_item(file_row, detail, meta):
         "year": detail.get("year"),
         "quality": quality,
         "language": "/".join(languages) if languages else "unknown",
-        "audio_type": "dubbed" if file_row.get("has_dubbing") else "unknown",
-        "subtitle_type": "subs" if file_row.get("has_subtitles") else "unknown",
+        "audio_type": "dubbed" if has_dubbing else "unknown",
+        "subtitle_type": "subs" if has_subtitles else "unknown",
         "genre": ", ".join(safe_text_list(meta.get("genres"))),
         "series_title": detail.get("title") if detail.get("media_type") == "episode" else None,
         "season": detail.get("season_number"),
@@ -1420,6 +1420,9 @@ def api_file_list_item(file_row, detail, meta):
     item.setProperty("VideoCodec", str(file_row.get("video_codec") or "").lower())
     item.setProperty("VideoResolution", resolution_from_quality(quality))
     item.setProperty("AudioLanguage", "/".join(languages))
+    item.setProperty("HasDubbing", "true" if has_dubbing else "false")
+    item.setProperty("HasSubtitles", "true" if has_subtitles else "false")
+    item.setProperty("AudioSubtitleLabel", language_marker_label(languages, has_dubbing, has_subtitles))
     item.setProperty("WebshareOriginalName", row["name"])
     item.setProperty("FileSize", human_file_size(row["size"]))
     return item, row
@@ -2265,6 +2268,23 @@ def normalized_languages(file_row):
     values = file_row.get("languages")
     if not values:
         values = safe_text(file_row.get("language")).replace("/", ",")
+    if not values:
+        # Older catalog generations did not always persist parsed languages.
+        # Recover the common Webshare filename markers so the source selector
+        # still tells the user what can be expected from that file.
+        name = safe_text(file_row.get("name"))
+        aliases = (
+            ("czech", "CZ"), ("cze", "CZ"), ("cz", "CZ"),
+            ("slovak", "SK"), ("slo", "SK"), ("sk", "SK"),
+            ("english", "EN"), ("eng", "EN"), ("en", "EN"),
+            ("german", "DE"), ("ger", "DE"), ("de", "DE"),
+            ("polish", "PL"), ("pol", "PL"), ("pl", "PL"),
+            ("hungarian", "HU"), ("hun", "HU"), ("hu", "HU"),
+        )
+        values = []
+        for alias, code in aliases:
+            if re.search(r"(?i)(?<![a-z]){}(?![a-z])".format(re.escape(alias)), name):
+                values.append(code)
     result = []
     for value in safe_text_list(values):
         for part in re.split(r"[+/]", value):
@@ -2272,6 +2292,37 @@ def normalized_languages(file_row):
             if code and code not in result:
                 result.append(code)
     return result
+
+
+def file_language_flags(file_row):
+    """Return languages and explicit audio/subtitle markers for one source.
+
+    The catalog flags are authoritative when present, but the original
+    filename is a useful compatibility fallback for older exports and for
+    short Webshare markers such as ``CZ dab`` or ``CZ tit-ai``.
+    """
+    file_row = file_row if isinstance(file_row, dict) else {}
+    name = safe_text(file_row.get("name"))
+    has_dubbing = bool(file_row.get("has_dubbing")) or bool(
+        re.search(r"(?i)\b(?:dab(?:ing|ovan)?|dub(?:bed|bing)?|czdub|skdub)\b", name)
+    )
+    has_subtitles = bool(file_row.get("has_subtitles")) or bool(
+        re.search(r"(?i)\b(?:tit(?:ulky)?|subs?|subbed|subtitles?|forced|cztit|sktit)\b", name)
+    )
+    return normalized_languages(file_row), has_dubbing, has_subtitles
+
+
+def language_marker_label(languages, has_dubbing, has_subtitles):
+    preferred = [value for value in languages if value in ("CZ", "SK")]
+    language_label = "/".join(preferred or languages)
+    labels = []
+    if has_dubbing:
+        dubbing = "{} dabing".format(language_label) if language_label else "Dabing"
+        labels.append("[COLOR limegreen]{}[/COLOR]".format(dubbing))
+    if has_subtitles:
+        subtitles = "{} titulky".format(language_label) if language_label else "Titulky"
+        labels.append("[COLOR yellow]{}[/COLOR]".format(subtitles))
+    return " + ".join(labels) if labels else "[COLOR grey]bez označenia[/COLOR]"
 
 
 def variant_sort_key(file_row):
@@ -2302,7 +2353,7 @@ def api_file_label(file_row):
     parts = []
     resolution = normalized_resolution(file_row)
     codec = normalized_codec(file_row)
-    languages = normalized_languages(file_row)
+    languages, has_dubbing, has_subtitles = file_language_flags(file_row)
     if resolution:
         parts.append(resolution)
     if codec:
@@ -2315,13 +2366,17 @@ def api_file_label(file_row):
         parts.append(safe_text(file_row.get("source")))
     if file_row.get("audio_codec"):
         parts.append(safe_text(file_row.get("audio_codec")).upper())
-    if languages:
-        parts.append("/".join(languages))
-    if file_row.get("has_dubbing"):
-        parts.append("{} dabing".format("/".join(languages)) if languages else "Dabing")
-    if file_row.get("has_subtitles"):
-        parts.append("{} titulky".format("/".join(languages)) if languages else "Titulky")
     size_label = human_file_size(file_row.get("size"))
+    marker = language_marker_label(languages, has_dubbing, has_subtitles)
+    if languages and not (has_dubbing or has_subtitles):
+        parts.append("/".join(languages))
+    # Keep the useful legacy fallback for a completely sparse row.  The
+    # explicit "bez označenia" marker is intended for real media variants,
+    # not for an object that contains only an opaque filename and size.
+    if not parts and marker == "[COLOR grey]bez označenia[/COLOR]":
+        name = safe_text(file_row.get("name")) or "Neznámy súbor"
+        return "{} • {}".format(name, size_label)
+    parts.append(marker)
     if parts:
         parts.append(size_label)
         return " • ".join(parts)

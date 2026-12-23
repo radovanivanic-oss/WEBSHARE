@@ -814,6 +814,26 @@ class KodiSearchTests(unittest.TestCase):
         self.assertEqual(select.call_args.args[1][1].info[1]["plot"], "Popis")
         self.assertEqual(select.call_args.args[1][1].art["fanart"], "backdrop")
 
+    def test_source_selector_shows_audio_and_subtitle_markers_from_filename(self):
+        client = mock.Mock()
+        client.detail.return_value = {"id": 4576, "title": "Tulsa King S04E09", "media_type": "episode"}
+        client.files.return_value = {
+            "data": [
+                {"id": 1, "ident": "cz-dub", "name": "Tulsa King S04E09 1080p CZ dab.mkv", "size": 1, "resolution": "1080p"},
+                {"id": 2, "ident": "cz-sub", "name": "Tulsa King S04E09 1080p CZ tit-ai.mkv", "size": 1, "resolution": "1080p"},
+                {"id": 3, "ident": "plain", "name": "Tulsa King S04E09 1080p WEB-DL.mkv", "size": 1, "resolution": "1080p"},
+            ],
+            "pagination": {"pages": 1},
+        }
+        with mock.patch.object(addon, "catalog_api", return_value=client), \
+             mock.patch.object(addon.xbmcgui.Dialog, "select", return_value=-1, create=True) as select, \
+             mock.patch.object(addon, "play_video"):
+            addon.api_media_select({"media_id": "4576"})
+        labels = [item.label for item in select.call_args.args[1]]
+        self.assertIn("CZ dabing", labels[0])
+        self.assertIn("CZ titulky", labels[1])
+        self.assertIn("bez označenia", labels[2])
+
     def test_enola_movie_selection_presents_all_seven_sources(self):
         client = mock.Mock()
         client.detail.return_value = {"id": 4576, "title": "Enola Holmes 3", "media_type": "movie", "year": 2026}
