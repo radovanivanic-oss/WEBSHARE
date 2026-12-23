@@ -33,6 +33,7 @@ class PublicCatalogTests(unittest.TestCase):
             "categories": [{"category": "movies", "record_count": 1, "shards": [{"sha256": "m", "range": 10}]}, {"category": "series", "record_count": 1, "shards": [{"sha256": "s", "range": 40}]}],
             "files": {"shards": [{"sha256": "f", "range": 10}]},
             "episodes": {"shards": [{"sha256": "e", "range": 40}]},
+            "episode_indexes": {"bucket_count": 16, "shards": [{"sha256": "ei", "bucket": 2}]},
             "details": {"shards": [{"sha256": "d", "range": 10}]},
         }
         client._manifest_url = "https://catalog.example/generations/fixture/manifest.json"
@@ -42,6 +43,7 @@ class PublicCatalogTests(unittest.TestCase):
             "d": [{"id": 272158, "category": "movies", "title": "Počiatok", "display_title": "Počiatok", "original_title": "Inception", "year": 2010, "release_date": "2010-07-15", "overview": "A detail overview", "genres": [{"name": "Science Fiction"}], "variant_count": 1}],
             "f": [{"id": 272158, "files": [{"id": 1, "ident": "fixture-ident", "name": "Inception.mkv", "needs_file_link": True}]}],
             "e": [{"id": 1000727, "episodes": [{"id": 2, "title": "S01E01", "season_number": 1, "episode_number": 1, "tvshow_id": 1000727}]}],
+            "ei": {"episodes": {"2": 1000727}},
         }
         return client
 

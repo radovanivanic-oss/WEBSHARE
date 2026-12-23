@@ -70,6 +70,7 @@ test("builds and validates a deterministic public media/series/files read model"
   const movieFilters = manifest.filter_indexes.categories.find(x => x.category === "movies");
   assert.ok(movieFilters);
   assert.equal(movieFilters.value_counts.languages, 1);
+  assert.ok(manifest.episode_indexes.shards.length > 0);
   const movieShard = manifest.categories.find(x => x.category === "movies").shards[0].sha256;
   const movies = JSON.parse(require("zlib").gunzipSync(fs.readFileSync(path.join(result.root, "generations", "fixture-1", "objects", movieShard + ".json.gz"))).toString("utf8"));
   assert.deepEqual(movies.map(row => row.id), [10]);

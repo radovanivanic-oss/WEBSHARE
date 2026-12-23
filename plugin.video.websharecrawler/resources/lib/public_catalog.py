@@ -115,6 +115,7 @@ class PublicCatalogClient(object):
         self._details = {}
         self._search_indexes = {}
         self._filter_indexes = {}
+        self._episode_lookup = {}
         self._objects = {}
         self._episode_records = {}
         self._episode_parent_map = None
@@ -176,6 +177,7 @@ class PublicCatalogClient(object):
             self._details = {}
             self._search_indexes = {}
             self._filter_indexes = {}
+            self._episode_lookup = {}
             self._objects = {}
             self._episode_records = {}
             self._episode_parent_map = None
@@ -423,6 +425,18 @@ class PublicCatalogClient(object):
         if self._episode_parent_map is not None:
             return self._episode_parent_map
         result = {}
+        episode_index = self._ensure_manifest().get("episode_indexes") or {}
+        if episode_index.get("shards"):
+            bucket_count = int(episode_index.get("bucket_count") or 16)
+            for shard in episode_index.get("shards", []):
+                payload = self._object(shard).get("episodes", {})
+                for episode_id, parent_id in payload.items():
+                    try:
+                        result[int(episode_id)] = int(parent_id)
+                    except (TypeError, ValueError):
+                        continue
+            self._episode_parent_map = result
+            return result
         for shard in (self._ensure_manifest().get("episodes") or {}).get("shards", []):
             for group in self._object(shard):
                 try:
@@ -436,6 +450,26 @@ class PublicCatalogClient(object):
                         continue
         self._episode_parent_map = result
         return result
+
+    def _episode_parent_from_index(self, episode_id):
+        entry = self._ensure_manifest().get("episode_indexes") or {}
+        shards = entry.get("shards") or []
+        if not shards:
+            return None
+        bucket_count = max(1, int(entry.get("bucket_count") or 16))
+        bucket = int(episode_id) % bucket_count
+        shard = next((row for row in shards if int(row.get("bucket", -1)) == bucket), None)
+        if not shard:
+            return None
+        key = ("episode", bucket)
+        if key not in self._episode_lookup:
+            payload = self._object(shard).get("episodes", {})
+            self._episode_lookup[key] = {
+                int(value): int(parent)
+                for value, parent in payload.items()
+                if str(value).lstrip("-").isdigit() and str(parent).lstrip("-").isdigit()
+            }
+        return self._episode_lookup[key].get(int(episode_id))
 
     @staticmethod
     def _file_values(file_row, key):
@@ -774,7 +808,8 @@ class PublicCatalogClient(object):
             for row in self._category_records(category):
                 if int(row.get("id") or 0) == numeric_id:
                     return row
-        group = self._range_item("episodes", media_id)
+        episode_parent = self._episode_parent_from_index(numeric_id)
+        group = self._range_item("episodes", episode_parent or media_id)
         for episode in (group or {}).get("episodes", []):
             if int(episode.get("id") or 0) == int(media_id):
                 return episode
